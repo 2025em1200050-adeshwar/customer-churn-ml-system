@@ -35,6 +35,7 @@ python3.14 -m venv .venv
 .venv/bin/python -m pytest -q tests
 .venv/bin/python -m serving.benchmark --requests 200 --output artifacts/benchmark.json
 .venv/bin/python -m serving.drift --input artifacts/holdout_features.csv
+.venv/bin/python -m report.build_report
 .venv/bin/python -m uvicorn serving.app:app --host 127.0.0.1 --port 8000
 ```
 
@@ -71,7 +72,8 @@ The weighted logistic model was selected by **validation PR-AUC**, then assigned
 | `src/train.py` and `src/evaluate.py` | Train/validation selection, untouched test evaluation, artifact export |
 | `serving/app.py`, `serving/schemas.py` | Online API, input contract, cached artifact, fallback |
 | `serving/benchmark.py`, `serving/drift.py` | Latency profiling, numerical drift monitoring |
+| `report/build_report.py` | Reproducible single-PDF generator reading measured JSON outputs |
 | `tests/test_system.py` | Data, schema, edge-case, fallback, drift integration tests |
 | `REPORT_DRAFT.md` (local only) | Report narrative; kept outside the public repository until finalized |
 
-The checked-in code, `requirements.txt`, and checksum-pinned fetch reproduce the experiment; generated CSVs/artifacts in `data/` and `artifacts/` and assignment handouts are excluded from Git. **Run training before starting the API**; never upload customer data or secrets to a public repo. The final PDF should link to this public repository on the title page and again in its repository/reproducibility section.
+The checked-in code, `requirements.txt`, and checksum-pinned fetch reproduce the experiment and the report; generated CSVs/artifacts in `data/` and `artifacts/` and assignment handouts are excluded from Git. **Run training before starting the API or building the report**; never upload customer data or secrets to a public repo. The generated `MLME_Assignment_2025EM1200050_Adeshwar.pdf` contains clickable repository links on the title page and in Section 6; submit only that PDF to the LMS after personal review.
