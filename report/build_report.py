@@ -174,11 +174,12 @@ def build() -> Path:
               p("Student  <b>Adeshwar</b>     |     ID  <b>2025EM1200050</b>"),
               p(f"<b>Public code repository (clickable):</b><br/><link href='{REPO}' color='#087f8c'>{REPO}</link>"),
               Spacer(1, 13 * mm), subhead("EXECUTIVE SUMMARY"),
-              p("A reproducible, checksum-verified churn prediction system is trained on IBM's public telecom dataset. "
-                "Training-only preprocessing, stratified validation, a baseline comparison, a serialized model, a schema-validated REST endpoint, "
-                "latency profiling, explicit fallback behavior, and a drift-monitoring plan address the complete ML lifecycle. "
-                f"The selected model reaches test PR-AUC <b>{test['pr_auc_average_precision']:.3f}</b> "
-                f"and recall <b>{test['recall']:.1%}</b> at a validation-chosen threshold. No prospective or production effectiveness is claimed."),
+              p("Predicting churn in a notebook is relatively easy; making the prediction usable and honest is the harder part. "
+                "This project starts with a checksum-verified public dataset, keeps preprocessing inside the training pipeline, "
+                "and compares a simple baseline with two weighted models. It then takes the selected model through "
+                "a validated REST endpoint, a failure fallback, a measured local benchmark, and a concrete drift plan. "
+                f"On the untouched test split, PR-AUC is <b>{test['pr_auc_average_precision']:.3f}</b> and recall is "
+                f"<b>{test['recall']:.1%}</b>. These are useful offline findings, not a promise of production impact."),
               metric_strip([("7,043", "OPEN DATASET RECORDS"),
                             (f"{test['pr_auc_average_precision']:.3f}", "TEST PR-AUC"),
                             (f"{test['recall']:.1%}", "TEST RECALL")]),
@@ -187,9 +188,10 @@ def build() -> Path:
 
     # Page 2: problem, dataset and scope.
     story += [heading("1", "Problem formulation &amp; source"),
-              p("<b>Operational question.</b> At the point of an outreach decision, rank existing subscribers by estimated churn risk. "
-                "An analyst could prioritize high-risk accounts for review. The output is a risk score, not proof that outreach will prevent cancellation. "
-                "The action and its financial value are hypotheses, not observations in this dataset."),
+              p("<b>The practical question.</b> If a retention team can contact only some customers, which accounts deserve a closer look? "
+                "The service assigns an estimated churn risk to an existing subscriber so an analyst can prioritize review. "
+                "A high score does not tell us whether contacting that person will help: the dataset records churn, "
+                "not the effect or cost of an outreach campaign."),
               table(["Component", "Operational definition"], [
                   ["Unit / target", "One subscriber; Churn = Yes encoded as 1, No as 0"],
                   ["Input", "19 fields: 4 numeric/binary and 15 categorical account, service and billing fields"],
@@ -205,15 +207,16 @@ def build() -> Path:
                 "<font name='Courier' size='7'>16320c9c1ec72448db59aa0a26a0b95401046bef5d02fd3aeb906448e3055e91</font>; "
                 "local files are verified again before training. Blank TotalCharges entries become missing numbers, not zeros. "
                 "The full schema and checksum are in src/data_pipeline.py."),
-              callout("<b>Time-awareness limitation.</b> The source has no event timestamps or documented as-of snapshot. "
-                      "We cannot prove that billing fields (especially TotalCharges) precede churn. "
-                      "No temporal generalization claim is justified; future deployment requires dated snapshots and a forward cutoff."),
+                    callout("<b>Important caveat.</b> There is no event timestamp or documented as-of snapshot. "
+                      "In particular, we cannot verify that TotalCharges was known before a customer cancelled. "
+                      "A real retention system needs dated snapshots and a forward cutoff before these scores can be trusted prospectively."),
               PageBreak()]
 
     # Page 3: reproducibility and leakage audit.
     story += [heading("2", "Partitioning &amp; leakage safeguards"),
-              p("A stratified 60/20/20 split (random seed 42) preserves class balance across disjoint IDs. "
-                "The split is appropriate for a cross-sectional illustration, not a time-ordered backtest."),
+              p("Because this is a cross-sectional snapshot, the split is stratified: training, validation and test "
+                "retain nearly the same churn fraction and share no customer IDs. The 60/20/20 split uses seed 42. "
+                "This lets us compare models fairly here, but it does not simulate scoring customers next month."),
               table(["Partition", "Rows", "Churn fraction", "Allowed use"], [
                   [label.title(), f"{results['split_rows'][label]:,}",
                    f"{results['split_positive_rates'][label]:.4f}", usage]
@@ -223,14 +226,14 @@ def build() -> Path:
               ], [80, 68, 96, 239]),
               Spacer(1, 6 * mm), diagram(),
               subhead("Leakage audit: explicit checks and residual risks"),
-              p("<b>1.</b> customerID identifies records only; Churn is removed before model input. "
-                f"The three partitions have <b>no ID overlap</b> (verified: {str(not results['split_id_overlap']).lower()}). "
-                "<b>2.</b> Numeric median imputation + scaling and categorical mode imputation + one-hot encoding are "
-                "inside each scikit-learn Pipeline and are fitted <b>only</b> on training rows. "
-                "Validation/test/API rows are transformed using the saved training statistics. "
-                "<b>3.</b> Validation chooses both candidate and threshold; the test set is not used to make either decision. "
-                f"<b>4.</b> {results['train_missing_total_charges']} training TotalCharges entries are missing; "
-                "the imputer learns from observed training values only."),
+              p("The customerID is useful for checking the partitions, but not for predicting churn; the label is also "
+                f"excluded from the input. The three partitions have <b>no ID overlap</b> "
+                f"(audit result: {str(not results['split_id_overlap']).lower()}). "
+                "The median imputer and scaler for numeric features, and the mode imputer and one-hot encoder for "
+                "categories, live inside each scikit-learn Pipeline. They learn from training rows alone. "
+                f"For example, {results['train_missing_total_charges']} training TotalCharges values are missing; "
+                "their replacement is learned without seeing validation or test values. Validation decides which "
+                "model and threshold to use; only then is the test set opened for final scoring."),
               callout("<b>Residual risk:</b> the source does not establish when inputs were captured relative to cancellation; "
                       "duplicate households and correlated records cannot be ruled out. Production validation needs as-of availability checks, "
                       "forward-chaining temporal evaluation and independent deployment cohorts."),
@@ -238,10 +241,11 @@ def build() -> Path:
 
     # Page 4: modeling baseline, validation, untouched test.
     story += [heading("3", "Baseline, selection &amp; test results"),
-              p("A prior-only dummy classifier is the interpretable no-information baseline. Class-weighted logistic regression "
-                "and a balanced-subsample random forest share the same preprocessing. Weighted loss tackles imbalance without "
-                "naive oversampling. Choose the weighted candidate with maximum <b>validation average precision (PR-AUC)</b>; "
-                "accuracy alone would be misleading at 26.5% prevalence."),
+              p("The first point of comparison is deliberately modest: a dummy model that knows only the training churn rate. "
+                "A class-weighted logistic model and a balanced-subsample random forest then share the same preprocessing. "
+                "Weighted loss addresses imbalance without copying minority records. Since roughly one in four customers "
+                "churns, raw accuracy can reward a model for simply saying 'no' too often; <b>validation PR-AUC</b> "
+                "is a more informative way to choose the candidate."),
               table(["Candidate", "Val PR-AUC", "Val recall", "Val cost*"], [
                   ["Prior-only dummy", f"{val['dummy_prior']['pr_auc_average_precision']:.4f}",
                    f"{val['dummy_prior']['recall']:.4f}", str(val['dummy_prior']['cost_fn5_fp1'])],
@@ -265,10 +269,11 @@ def build() -> Path:
                   ["Churn", f"FN = {cm['fn']}", f"TP = {cm['tp']}"],
               ], [200, 140, 143]),
               Spacer(1, 4 * mm),
-              p(f"The model identifies {cm['tp']} of {cm['tp'] + cm['fn']} churners but also flags "
-                f"{cm['fp']} non-churners; assumed test cost = <b>{test['cost_fn5_fp1']}</b>. "
-                "The precision / recall tradeoff needs a real retention budget. Reported probabilities are uncalibrated; "
-                "no causal uplift, fairness, uncertainty bounds or production effectiveness is inferred."),
+              p(f"This threshold finds {cm['tp']} of {cm['tp'] + cm['fn']} actual churners, but it also sends "
+                f"{cm['fp']} non-churners for unnecessary review. That is a substantial workload, not just a number "
+                f"in a confusion matrix. Under the assumed 5:1 cost ratio, test cost is <b>{test['cost_fn5_fp1']}</b>; "
+                "a team with a tight outreach budget might reasonably choose a different threshold. Probabilities are "
+                "not calibrated here, and these results do not establish causal uplift, fairness or future performance."),
               PageBreak()]
 
     # Page 5: production design and robustness.
@@ -282,11 +287,12 @@ def build() -> Path:
               ], [95, 388]),
               subhead("Request-to-response data flow"),
               inference_diagram(),
-              p("The API loads the serialized artifact once into a cached process object and never fits on requests. "
-                "A novel category is handled by OneHotEncoder(handle_unknown='ignore'); explicit null features are "
-                "imputed with training-fitted statistics. The model is not trusted to produce safe scores for every "
-                "outlier: large positive tenure is accepted but flagged for future monitoring. A scoring exception "
-                "does not silently masquerade as a valid model result."),
+              p("The API loads the artifact once per process; incoming records are only transformed and scored. "
+                "A new category is handled by OneHotEncoder(handle_unknown='ignore'), and explicit nulls use "
+                "training-fitted imputers. An unusually high positive tenure currently passes validation; it is "
+                "<b>not</b> automatically flagged or capped. That leaves an out-of-range monitoring check as "
+                "important follow-up work. A scoring exception is surfaced as a degraded response rather than "
+                "silently presented as a normal model prediction."),
               callout("<b>Reliability boundary:</b> if the artifact cannot load, return 503 rather than invent a prediction. "
                       "If a loaded pipeline fails to score, a degraded training-prior probability is returned; the response "
                       "must be treated as a fallback, not an actionable calibrated score. Do not load untrusted pickle files."),
@@ -297,10 +303,10 @@ def build() -> Path:
 
     # Page 6: benchmark and monitoring blueprint.
     story += [heading("5", "Profiling &amp; monitoring strategy"),
-              p(f"An Apple M4 Pro (arm64) local run executed <b>{bench['warmup_requests']} warmups + "
-                f"{bench['requests']} measured sequential requests</b> through FastAPI TestClient. "
-                "Measurements include schema validation and model inference but exclude network transport, server startup, "
-                "reverse proxy and concurrent production load."),
+              p(f"A fast-looking prediction is not enough without a repeatable measurement. On an Apple M4 Pro "
+                f"(arm64), the local check sent <b>{bench['warmup_requests']} warmups and {bench['requests']} measured, "
+                "sequential requests</b> through FastAPI TestClient. The timings cover validation and scoring, "
+                "but not a network hop, server startup, a reverse proxy or simultaneous users."),
               table(["Measurement", "Observed, local only", "Interpretation"], [
                   ["p50 latency", f"{bench['p50_ms']:.2f} ms", "Median request"],
                   ["p95 latency", f"{bench['p95_ms']:.2f} ms", "95% below this latency"],
@@ -315,11 +321,13 @@ def build() -> Path:
                   ["Service / 15 min", "Track 422, 5xx and degraded fraction (>0.5% alert); compare p95/p99 to measured deployed baseline (>2x alert)."],
                   ["Delayed label / monthly", "Check PR-AUC, recall at frozen threshold and calibration. Investigate sustained decline; retrain only with newer dated data."],
               ], [138, 345]),
-              p("The implemented drift CLI computes numeric PSI, KS p-values and missing fractions against stored training "
-                "reference. A held-out random-split feature batch yields PSI 0.0000 / 0.0067 / 0.0077 / 0.0109 "
-                "(SeniorCitizen / tenure / MonthlyCharges / TotalCharges): a pipeline smoke test, <b>not</b> "
-                "evidence of future production stability. PSI cutoffs are heuristics; KS needs multiple-testing caution. "
-                "Investigate upstream schema and ingestion first; promote a retrained model only after a forward-dated holdout passes review."),
+              p("The drift CLI compares incoming numeric features with the saved training reference using PSI, KS "
+                "p-values and missing fractions. On a held-out <b>random-split</b> feature batch it reports PSI "
+                "0.0000 / 0.0067 / 0.0077 / 0.0109 (SeniorCitizen / tenure / MonthlyCharges / TotalCharges). "
+                "Low values are unsurprising because both samples come from the same snapshot: this checks the "
+                "monitoring code, <b>not</b> future stability. PSI limits are heuristics and KS tests need "
+                "multiple-testing caution. Investigate upstream data before retraining; test any replacement "
+                "on newer, time-ordered records."),
               PageBreak()]
 
     # Page 7: required Section 6 link, reproducibility, citations and transparent limitations.
@@ -346,12 +354,12 @@ def build() -> Path:
                 "JSON, rather than inventing measurements. Only the single named PDF is submitted to the LMS; "
                 "the public Git repository serves as code proof.", "SmallCopy"),
               subhead("Explicit limitations and next engineering work"),
-              p("The source has no trustworthy timestamps or verified billing as-of availability, so a temporal backtest "
-                "and real production evaluation are impossible here. The cost ratio is hypothetical, the dataset "
-                "does not measure treatment uplift, the model's probabilities have not been calibrated, and there is "
-                "no deployed telemetry. A production rollout would require dated training data, consent/privacy "
-                "review, feature-contract validation, calibrated probabilities, appropriate fairness analysis, "
-                "load testing with network/concurrency, and observed monitoring with accountable alert ownership."),
+              p("The biggest unanswered question is timing: without dated records, we cannot verify what was known "
+                "before cancellation or run a credible forward backtest. The 5:1 cost ratio is an assumption, and "
+                "nothing here measures whether an intervention actually saves customers. Probabilities still need "
+                "calibration; fairness and live telemetry are also untested. Before rollout, collect dated snapshots, "
+                "confirm feature availability and consent, evaluate on future cohorts, test under concurrent network "
+                "traffic, and assign an owner to investigate alerts."),
               subhead("References and authorship"),
               p(f"[1] IBM, <link href='{DATASET}' color='#087f8c'>Telco Customer Churn public dataset</link> "
                 f"and <link href='{LICENSE}' color='#087f8c'>repository license (Apache 2.0)</link>. "
